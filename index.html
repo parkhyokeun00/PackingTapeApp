@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Materiality: Tape Transfer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* 커스텀 폰트 및 스타일 */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        
+        /* 캔버스 컨테이너의 찢어진 효과 필터 적용 */
+        .torn-edge {
+            filter: url(#torn-edge-filter);
+        }
+        
+        /* 캔버스 겹침 처리 수정 */
+        .canvas-stack {
+            position: relative;
+            width: fit-content;
+            height: fit-content;
+            margin: 0 auto; /* 중앙 정렬 보장 */
+        }
+        
+        /* 상단 펄프 캔버스만 절대 위치로 설정하여 덮어씌움 */
+        #pulpCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        
+        /* 유틸리티 */
+        .hidden { display: none !important; }
+        .cursor-crosshair { cursor: crosshair; }
+        
+        /* 애니메이션 */
+        @keyframes bounce {
+            0%, 100% { transform: translate(-50%, -60%); }
+            50% { transform: translate(-50%, -40%); }
+        }
+        .animate-bounce-custom {
+            animation: bounce 2s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-neutral-100 text-neutral-800 selection:bg-amber-200">
+
+    <!-- SVG 필터 정의 (보이지 않음) -->
+    <svg class="h-0 w-0 absolute">
+        <defs>
+            <filter id="torn-edge-filter">
+                <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="3" result="noise" />
+                <feDisplacementMap in="SourceGraphic" in2="noise" scale="10" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+        </defs>
+    </svg>
+
+    <div class="max-w-6xl mx-auto p-4 md:p-8">
+        <!-- 헤더 -->
+        <header class="mb-8 border-b border-neutral-300 pb-4">
+            <h1 class="text-3xl md:text-4xl font-bold tracking-tight text-neutral-900 mb-2">
+                Digital Materiality: <span class="text-amber-600">Tape Transfer</span>
+            </h1>
+            <p class="text-neutral-600 max-w-2xl">
+                웹 표준 기술(Vanilla JS)로 구현된 루마 키잉(Luma Keying) 및 패킹 테이프 전사 시뮬레이터
+            </p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- 왼쪽 컨트롤 패널 -->
+            <div class="space-y-6">
+                
+                <!-- 1. 재료 획득 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-neutral-200">
+                    <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-500 mb-4 flex items-center gap-2">
+                        <i data-lucide="upload" class="w-4 h-4"></i> 1. 재료 획득 (Acquisition)
+                    </h2>
+                    <input type="file" id="fileInput" accept="image/*, video/mp4, video/webm" class="hidden">
+                    <button id="uploadBtn" class="w-full py-3 px-4 border-2 border-dashed border-neutral-300 rounded-lg text-neutral-500 hover:border-amber-500 hover:text-amber-600 transition-colors flex items-center justify-center gap-2 font-medium">
+                        <span id="uploadBtnText">이미지 또는 MP4 업로드</span>
+                    </button>
+                </div>
+
+                <!-- 2. 물성 시뮬레이션 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-neutral-200">
+                    <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-500 mb-4 flex items-center gap-2">
+                        <i data-lucide="layers" class="w-4 h-4"></i> 2. 물성 시뮬레이션
+                    </h2>
+                    
+                    <div class="space-y-4">
+                        <!-- 종이 재질 선택 -->
+                        <div>
+                            <label class="flex justify-between text-sm font-medium mb-1">
+                                <span class="flex items-center gap-1"><i data-lucide="file-text" class="w-3 h-3"></i> 종이 재질 (Paper Texture)</span>
+                            </label>
+                            <select id="paperTypeInput" class="w-full p-2 bg-neutral-50 border border-neutral-200 rounded-lg text-sm focus:outline-none focus:border-amber-500">
+                                <option value="basic">기본 (A4/Standard)</option>
+                                <option value="newspaper">신문지 (Newspaper)</option>
+                                <option value="cardboard">박스/크라프트 (Cardboard)</option>
+                                <option value="artpaper">아트지 (Art Paper)</option>
+                            </select>
+                            <p class="text-xs text-neutral-400 mt-1">
+                                * 선택한 종이의 질감이 잉크 정착과 잔여물(Residue)에 영향을 줍니다.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label class="flex justify-between text-sm font-medium mb-1">
+                                <span class="flex items-center gap-1"><i data-lucide="droplets" class="w-3 h-3"></i> 펄프 잔여량</span>
+                                <span id="residueValue" class="text-neutral-400">15%</span>
+                            </label>
+                            <input type="range" id="residueInput" min="0" max="0.5" step="0.01" value="0.15" class="w-full accent-amber-600 h-2 bg-neutral-200 rounded-lg appearance-none cursor-pointer">
+                        </div>
+
+                        <!-- 비디오 모드 안내 -->
+                        <div id="videoModeMsg" class="hidden p-3 bg-amber-50 text-amber-800 text-sm rounded border border-amber-200">
+                            오른쪽 화면에서 원하는 장면을 선택 후 '캡처' 버튼을 눌러주세요.
+                        </div>
+
+                        <!-- 전사 버튼 -->
+                        <button id="processBtn" disabled class="w-full py-3 rounded-lg font-bold shadow-sm transition-all flex items-center justify-center gap-2 bg-neutral-100 text-neutral-400 cursor-not-allowed">
+                            <i data-lucide="layers" class="w-4 h-4"></i>
+                            <span id="processBtnText">물에 불리기 (Apply Transfer)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. 후가공 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-neutral-200">
+                    <h2 class="text-sm font-bold uppercase tracking-wider text-neutral-500 mb-4 flex items-center gap-2">
+                        <i data-lucide="scissors" class="w-4 h-4"></i> 3. 다듬기 (Refinement)
+                    </h2>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="flex justify-between text-sm font-medium mb-1">
+                                <span class="flex items-center gap-1"><i data-lucide="eraser" class="w-3 h-3"></i> 문지르기 강도</span>
+                                <span id="brushSizeValue" class="text-neutral-400">30px</span>
+                            </label>
+                            <input type="range" id="brushSizeInput" min="10" max="100" value="30" class="w-full accent-amber-600 h-2 bg-neutral-200 rounded-lg appearance-none cursor-pointer">
+                        </div>
+                        
+                        <div class="text-xs text-neutral-500 bg-neutral-50 p-2 rounded border border-neutral-200 flex items-start gap-2">
+                            <i data-lucide="eye" class="w-3 h-3 mt-0.5 text-amber-600"></i>
+                            <span>
+                                <strong>Tip:</strong> 문지르는 동안 <code>P</code> 키를 누르면 원본을 볼 수 있습니다.
+                            </span>
+                        </div>
+
+                        <div class="flex gap-2">
+                            <button id="resetBtn" disabled class="flex-1 py-2 border border-neutral-300 rounded text-neutral-600 text-sm hover:bg-neutral-50 disabled:opacity-50">
+                                초기화
+                            </button>
+                            <button id="downloadBtn" disabled class="flex-1 py-2 bg-neutral-800 text-white rounded text-sm hover:bg-neutral-700 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                                <i data-lucide="download" class="w-3 h-3"></i> 저장
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 오른쪽 메인 작업 공간 -->
+            <div class="lg:col-span-2 bg-neutral-200 rounded-xl border border-neutral-300 p-8 flex items-center justify-center relative overflow-hidden min-h-[500px]"
+                 style="background-image: radial-gradient(#cbd5e1 1px, transparent 1px); background-size: 20px 20px;">
+                
+                <!-- 1. 초기 상태 -->
+                <div id="initialState" class="text-center text-neutral-500 animate-pulse">
+                    <i data-lucide="layers" class="w-12 h-12 mx-auto mb-4 opacity-50"></i>
+                    <p class="text-lg font-medium">이미지 또는 비디오를 업로드하세요.</p>
+                </div>
+
+                <!-- 2. 비디오 플레이어 컨테이너 -->
+                <div id="videoContainer" class="hidden flex flex-col items-center gap-4 w-full max-w-md">
+                    <div class="relative rounded-lg overflow-hidden shadow-lg bg-black w-full aspect-video">
+                        <video id="videoElement" controls class="w-full h-full object-contain"></video>
+                    </div>
+                    <button id="captureBtn" class="bg-red-600 text-white px-6 py-3 rounded-full font-bold shadow-lg hover:bg-red-700 flex items-center gap-2 transition-transform hover:scale-105 active:scale-95">
+                        <i data-lucide="camera" class="w-5 h-5"></i>
+                        이 장면 사용하기 (Capture)
+                    </button>
+                    <p class="text-neutral-500 text-sm">원하는 장면에서 일시정지 후 버튼을 누르세요.</p>
+                </div>
+
+                <!-- 3. 캔버스 컨테이너 (작업 공간) -->
+                <div id="canvasContainer" class="hidden relative shadow-2xl torn-edge transition-all duration-500 opacity-0 transform scale-95">
+                    <!-- 테이프 광택 효과 -->
+                    <div class="absolute inset-0 pointer-events-none z-30 opacity-30 mix-blend-overlay bg-gradient-to-br from-white via-transparent to-black rounded-sm"></div>
+
+                    <div class="canvas-stack">
+                        <!-- 잉크 레이어 (Destination) - 기본 흐름에 배치하여 컨테이너 크기 결정 -->
+                        <canvas id="inkCanvas" style="mix-blend-mode: multiply; display: block;"></canvas>
+                        
+                        <!-- 펄프 레이어 (Source / Destination-out) - 절대 위치로 위에 겹침 -->
+                        <canvas id="pulpCanvas" class="transition-opacity duration-200 opacity-0 pointer-events-none"></canvas>
+                    </div>
+
+                    <!-- 가이드 메시지 -->
+                    <div id="rubbingGuide" class="hidden absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none text-center bg-black/50 text-white px-4 py-2 rounded-full backdrop-blur-sm text-sm z-40 animate-bounce-custom">
+                        마우스로 문질러 종이를 제거하세요
+                    </div>
+
+                    <!-- Peeking 표시 -->
+                    <div id="peekingIndicator" class="hidden absolute top-4 right-4 pointer-events-none text-center bg-amber-500 text-white px-3 py-1 rounded-full text-xs font-bold z-50 shadow-md flex items-center gap-1">
+                        <i data-lucide="eye" class="w-3 h-3"></i> Peeking
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="mt-12 border-t border-neutral-300 pt-6 text-neutral-500 text-xs">
+            <h3 class="font-bold mb-2 uppercase">Architecture Note</h3>
+            <ul class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <li>• <strong>Framework-less:</strong> Vanilla JS & HTML5 Canvas implementation.</li>
+                <li>• <strong>Texturing:</strong> Procedural noise generation for cardboard/newspaper simulation.</li>
+                <li>• <strong>Luma Processing:</strong> Rec.709 Coefficients with textured alpha distress.</li>
+                <li>• <strong>Interaction:</strong> Destination-out compositing for residue removal.</li>
+            </ul>
+        </footer>
+    </div>
+
+    <!-- Application Logic -->
+    <script>
+        // DOM Elements
+        const fileInput = document.getElementById('fileInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const uploadBtnText = document.getElementById('uploadBtnText');
+        
+        const paperTypeInput = document.getElementById('paperTypeInput'); // 종이 재질 선택
+        const residueInput = document.getElementById('residueInput');
+        const residueValue = document.getElementById('residueValue');
+        
+        const brushSizeInput = document.getElementById('brushSizeInput');
+        const brushSizeValue = document.getElementById('brushSizeValue');
+        
+        const processBtn = document.getElementById('processBtn');
+        const processBtnText = document.getElementById('processBtnText');
+        
+        const resetBtn = document.getElementById('resetBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        
+        const initialState = document.getElementById('initialState');
+        const videoContainer = document.getElementById('videoContainer');
+        const videoElement = document.getElementById('videoElement');
+        const captureBtn = document.getElementById('captureBtn');
+        const videoModeMsg = document.getElementById('videoModeMsg');
+        
+        const canvasContainer = document.getElementById('canvasContainer');
+        const inkCanvas = document.getElementById('inkCanvas');
+        const pulpCanvas = document.getElementById('pulpCanvas');
+        const rubbingGuide = document.getElementById('rubbingGuide');
+        const peekingIndicator = document.getElementById('peekingIndicator');
+
+        // State
+        let state = {
+            originalImage: null,
+            isProcessed: false,
+            isRubbing: false,
+            isPeeking: false,
+            brushSize: 30,
+            residueAmount: 0.15,
+            paperType: 'basic', // 'basic', 'newspaper', 'cardboard', 'artpaper'
+            loading: false,
+            videoSrc: null
+        };
+
+        // --- Initialization ---
+        lucide.createIcons();
+        
+        // --- Event Listeners ---
+        
+        // Upload
+        uploadBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', handleFileUpload);
+        
+        // Video Capture
+        captureBtn.addEventListener('click', handleCaptureFrame);
+        
+        // Controls
+        paperTypeInput.addEventListener('change', (e) => {
+            state.paperType = e.target.value;
+            if (state.originalImage) initCanvas(state.originalImage);
+        });
+
+        residueInput.addEventListener('input', (e) => {
+            state.residueAmount = parseFloat(e.target.value);
+            residueValue.textContent = Math.round(state.residueAmount * 100) + '%';
+        });
+        
+        brushSizeInput.addEventListener('input', (e) => {
+            state.brushSize = parseInt(e.target.value);
+            brushSizeValue.textContent = state.brushSize + 'px';
+        });
+
+        // Actions
+        processBtn.addEventListener('click', processImageEffect);
+        resetBtn.addEventListener('click', () => {
+            if (state.originalImage) initCanvas(state.originalImage);
+        });
+        downloadBtn.addEventListener('click', handleDownload);
+
+        // Interaction (Mouse/Touch)
+        pulpCanvas.addEventListener('mousedown', startRubbing);
+        window.addEventListener('mouseup', stopRubbing);
+        pulpCanvas.addEventListener('mousemove', handleRubbing);
+        
+        pulpCanvas.addEventListener('touchstart', (e) => {
+            e.preventDefault(); // Prevent scroll
+            startRubbing(e);
+        }, { passive: false });
+        window.addEventListener('touchend', stopRubbing);
+        pulpCanvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            handleRubbing(e);
+        }, { passive: false });
+
+        // Keyboard (Peeking)
+        window.addEventListener('keydown', (e) => {
+            if (e.key.toLowerCase() === 'p' && state.isProcessed) {
+                state.isPeeking = true;
+                updatePeekingState();
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.key.toLowerCase() === 'p') {
+                state.isPeeking = false;
+                updatePeekingState();
+            }
+        });
+
+        // --- Functions ---
+
+        function handleFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            if (file.type.startsWith('video/')) {
+                const url = URL.createObjectURL(file);
+                state.videoSrc = url;
+                state.originalImage = null;
+                state.isProcessed = false;
+                
+                videoElement.src = url;
+                showVideoMode();
+            } else if (file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        state.originalImage = img;
+                        state.videoSrc = null;
+                        state.isProcessed = false;
+                        showImageMode();
+                        initCanvas(img);
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+            
+            // Reset Input
+            e.target.value = '';
+        }
+
+        function showVideoMode() {
+            initialState.classList.add('hidden');
+            videoContainer.classList.remove('hidden');
+            canvasContainer.classList.add('hidden');
+            
+            uploadBtnText.textContent = "파일 변경";
+            videoModeMsg.classList.remove('hidden');
+            
+            // Disable process buttons
+            processBtn.disabled = true;
+            processBtn.className = "w-full py-3 rounded-lg font-bold shadow-sm transition-all flex items-center justify-center gap-2 bg-neutral-100 text-neutral-400 cursor-not-allowed";
+            resetBtn.disabled = true;
+            downloadBtn.disabled = true;
+        }
+
+        function showImageMode() {
+            initialState.classList.add('hidden');
+            videoContainer.classList.add('hidden');
+            canvasContainer.classList.remove('hidden');
+            
+            // Show canvas container with animation
+            setTimeout(() => {
+                canvasContainer.classList.remove('opacity-0', 'transform', 'scale-95');
+            }, 10);
+
+            uploadBtnText.textContent = "이미지 변경";
+            videoModeMsg.classList.add('hidden');
+            
+            // Enable process button
+            processBtn.disabled = false;
+            processBtn.className = "w-full py-3 rounded-lg font-bold shadow-sm transition-all flex items-center justify-center gap-2 bg-amber-500 text-white hover:bg-amber-600 hover:shadow-md cursor-pointer";
+            processBtnText.textContent = "물에 불리기 (Apply Transfer)";
+            
+            resetBtn.disabled = false;
+            downloadBtn.disabled = true; // Not processed yet
+            
+            // Cleanup video
+            if (videoElement.src) {
+                URL.revokeObjectURL(videoElement.src);
+                videoElement.src = "";
+            }
+        }
+
+        function handleCaptureFrame() {
+            if (!videoElement) return;
+            
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = videoElement.videoWidth;
+            tempCanvas.height = videoElement.videoHeight;
+            const ctx = tempCanvas.getContext('2d');
+            ctx.drawImage(videoElement, 0, 0);
+            
+            const img = new Image();
+            img.onload = () => {
+                state.originalImage = img;
+                state.videoSrc = null;
+                showImageMode();
+                initCanvas(img);
+            };
+            img.src = tempCanvas.toDataURL();
+        }
+
+        function initCanvas(img) {
+            const maxWidth = 600;
+            const scale = Math.min(1, maxWidth / img.width);
+            const w = Math.floor(img.width * scale);
+            const h = Math.floor(img.height * scale);
+
+            // Setup Ink Canvas
+            inkCanvas.width = w;
+            inkCanvas.height = h;
+            const ctx = inkCanvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+
+            // Setup Pulp Canvas with Texture
+            pulpCanvas.width = w;
+            pulpCanvas.height = h;
+            const sCtx = pulpCanvas.getContext('2d');
+            
+            // Generate Paper Texture on Pulp Canvas
+            generatePaperTexture(sCtx, w, h, state.paperType);
+
+            // Reset UI state
+            state.isProcessed = false;
+            pulpCanvas.classList.remove('opacity-100', 'cursor-crosshair', 'pointer-events-auto');
+            pulpCanvas.classList.add('opacity-0', 'pointer-events-none');
+            
+            rubbingGuide.classList.add('hidden');
+            processBtn.disabled = false;
+            processBtnText.textContent = "물에 불리기 (Apply Transfer)";
+            processBtn.className = "w-full py-3 rounded-lg font-bold shadow-sm transition-all flex items-center justify-center gap-2 bg-amber-500 text-white hover:bg-amber-600 hover:shadow-md cursor-pointer";
+            
+            downloadBtn.disabled = true;
+            residueInput.disabled = false;
+            paperTypeInput.disabled = false;
+        }
+
+        // 절차적 종이 질감 생성 함수 (Procedural Texture Generator)
+        function generatePaperTexture(ctx, w, h, type) {
+            let baseColor, noiseAmount, fiberCount, fiberColor;
+
+            switch(type) {
+                case 'newspaper':
+                    baseColor = '#f0f0e6'; // 약간 누런 회색
+                    noiseAmount = 0.08;
+                    fiberCount = 200;
+                    fiberColor = '#4a4a4a';
+                    break;
+                case 'cardboard':
+                    baseColor = '#dcbda1'; // 크라프트지 갈색
+                    noiseAmount = 0.12;
+                    fiberCount = 800;
+                    fiberColor = '#5d4037';
+                    break;
+                case 'artpaper':
+                    baseColor = '#ffffff'; // 아트지 흰색
+                    noiseAmount = 0.02;
+                    fiberCount = 0;
+                    fiberColor = '#000000';
+                    break;
+                default: // basic
+                    baseColor = '#ffffff';
+                    noiseAmount = 0.05;
+                    fiberCount = 50;
+                    fiberColor = '#cccccc';
+                    break;
+            }
+
+            // 1. Base Color
+            ctx.fillStyle = baseColor;
+            ctx.fillRect(0, 0, w, h);
+
+            // 2. Add Noise (Pixel Grain)
+            const idata = ctx.getImageData(0, 0, w, h);
+            const buffer32 = new Uint32Array(idata.data.buffer);
+            const len = buffer32.length;
+
+            for (let i = 0; i < len; i++) {
+                if (Math.random() < noiseAmount) {
+                    // Darken random pixels slightly
+                    const grain = type === 'cardboard' ? 200 : 230; 
+                    idata.data[i * 4] = Math.min(idata.data[i * 4], grain);
+                    idata.data[i * 4 + 1] = Math.min(idata.data[i * 4 + 1], grain);
+                    idata.data[i * 4 + 2] = Math.min(idata.data[i * 4 + 2], grain);
+                }
+            }
+            ctx.putImageData(idata, 0, 0);
+
+            // 3. Add Fibers (Lines)
+            if (fiberCount > 0) {
+                ctx.strokeStyle = fiberColor;
+                ctx.lineWidth = 0.5;
+                for (let i = 0; i < fiberCount; i++) {
+                    const x = Math.random() * w;
+                    const y = Math.random() * h;
+                    const length = Math.random() * 10 + 2;
+                    const angle = Math.random() * Math.PI * 2;
+                    
+                    ctx.globalAlpha = Math.random() * 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+                    ctx.stroke();
+                }
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        function processImageEffect() {
+            if (!state.originalImage) return;
+            
+            state.loading = true;
+            processBtn.disabled = true;
+            processBtnText.textContent = "처리 중...";
+            
+            setTimeout(() => {
+                const ctx = inkCanvas.getContext('2d');
+                const w = inkCanvas.width;
+                const h = inkCanvas.height;
+                
+                ctx.drawImage(state.originalImage, 0, 0, w, h);
+                const imageData = ctx.getImageData(0, 0, w, h);
+                const data = imageData.data;
+
+                // Noise factors based on paper type (for ink interaction)
+                let inkNoiseFactor = 0;
+                if (state.paperType === 'cardboard') inkNoiseFactor = 40;
+                else if (state.paperType === 'newspaper') inkNoiseFactor = 30;
+                else if (state.paperType === 'basic') inkNoiseFactor = 10;
+                else inkNoiseFactor = 5; // artpaper has minimal noise
+
+                // Luma Keying Algorithm
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i];
+                    const g = data[i + 1];
+                    const b = data[i + 2];
+
+                    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+                    let alpha = (1 - (luminance / 255)); 
+                    alpha = Math.pow(alpha, 1.5) * 255; 
+
+                    // --- Materiality Improvement: Distress Effect ---
+                    // "Micro-tears": Reduce alpha randomly to simulate ink breaking up
+                    // This prevents the "just transparent" look.
+                    const randomNoise = (Math.random() - 0.5) * inkNoiseFactor;
+                    
+                    // Add noise to alpha
+                    if (alpha > 10) { // Only affect visible pixels
+                        alpha = Math.max(0, Math.min(255, alpha - Math.random() * inkNoiseFactor));
+                    }
+
+                    // Add paper residue to transparent areas based on setting
+                    if (alpha < 50) { 
+                       if (Math.random() < state.residueAmount) {
+                         alpha += Math.random() * 50; 
+                       }
+                    }
+
+                    data[i] = Math.max(0, r - 20); 
+                    data[i + 1] = Math.max(0, g - 20);
+                    data[i + 2] = Math.max(0, b - 20);
+                    data[i + 3] = alpha;
+                }
+
+                ctx.putImageData(imageData, 0, 0);
+                
+                // Update State
+                state.isProcessed = true;
+                state.loading = false;
+                
+                // Update UI
+                pulpCanvas.classList.remove('opacity-0', 'pointer-events-none');
+                pulpCanvas.classList.add('opacity-100', 'cursor-crosshair', 'pointer-events-auto');
+                
+                rubbingGuide.classList.remove('hidden');
+                
+                processBtnText.textContent = "전사 완료 (Ready)";
+                processBtn.className = "w-full py-3 rounded-lg font-bold shadow-sm transition-all flex items-center justify-center gap-2 bg-neutral-100 text-neutral-400 cursor-not-allowed";
+                
+                downloadBtn.disabled = false;
+                residueInput.disabled = true;
+                paperTypeInput.disabled = true;
+
+            }, 100);
+        }
+
+        // --- Interaction Logic ---
+
+        function startRubbing(e) {
+            if (!state.isProcessed || state.isPeeking) return;
+            state.isRubbing = true;
+            rubbingGuide.classList.add('hidden'); // Hide guide on first rub
+            handleRubbing(e);
+        }
+
+        function stopRubbing() {
+            state.isRubbing = false;
+        }
+
+        function handleRubbing(e) {
+            if (!state.isRubbing || !state.isProcessed || state.isPeeking) return;
+
+            const rect = pulpCanvas.getBoundingClientRect();
+            // Handle both mouse and touch coordinates
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+            
+            // Adjust for canvas scaling (if displayed size != actual size)
+            const scaleX = pulpCanvas.width / rect.width;
+            const scaleY = pulpCanvas.height / rect.height;
+            
+            const drawX = x * scaleX;
+            const drawY = y * scaleY;
+
+            const ctx = pulpCanvas.getContext('2d');
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.beginPath();
+            ctx.arc(drawX, drawY, state.brushSize, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Rough edges
+            for(let i=0; i<5; i++) {
+                const rx = drawX + (Math.random() - 0.5) * state.brushSize * 1.5;
+                const ry = drawY + (Math.random() - 0.5) * state.brushSize * 1.5;
+                ctx.beginPath();
+                ctx.arc(rx, ry, state.brushSize * 0.2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function updatePeekingState() {
+            if (state.isPeeking) {
+                pulpCanvas.style.opacity = '0.1';
+                peekingIndicator.classList.remove('hidden');
+            } else {
+                pulpCanvas.style.opacity = '1';
+                peekingIndicator.classList.add('hidden');
+            }
+        }
+
+        function handleDownload() {
+            if (!inkCanvas) return;
+
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = inkCanvas.width;
+            tempCanvas.height = inkCanvas.height;
+            const tCtx = tempCanvas.getContext('2d');
+
+            // Draw Ink
+            tCtx.drawImage(inkCanvas, 0, 0);
+
+            // Mask with Pulp (Destination Out)
+            tCtx.globalCompositeOperation = 'destination-out';
+            tCtx.drawImage(pulpCanvas, 0, 0);
+
+            const link = document.createElement('a');
+            link.download = 'tape-transfer-scrap.png';
+            link.href = tempCanvas.toDataURL('image/png');
+            link.click();
+        }
+    </script>
+</body>
+</html>
